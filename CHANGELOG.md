@@ -5,6 +5,20 @@ All notable changes to WeatherSniffer are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-28
+
+### Added
+- **321Theater Connected Apps**: WeatherSniffer registers itself in 321Theater
+  (3.110.0 or later), where an admin selects who may open it. The new
+  `APP_ACCESS_ENFORCE` setting decides whether that counts. `0` (default):
+  sign-in works exactly as before and the log says who would be refused or
+  lose admin. `1`: 321Theater decides who gets in and who is an admin, at
+  sign-in and on every request; the 321Theater role `admin` alone is no longer
+  enough, a refused user sees a "no access" page with Sign out, and no answer
+  from the shared database is a 503. See the README for the new grants and the
+  rollout steps.
+- `APP_URL` setting (optional): the app's address shown in 321Theater.
+
 ## [0.8.0] - 2026-07-22
 
 ### Added

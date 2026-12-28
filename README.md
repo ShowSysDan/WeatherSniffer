@@ -1,6 +1,6 @@
 # WeatherSniffer
 
-**Current version: 0.8.0**
+**Current version: 0.9.0**
 
 WeatherSniffer polls **Perry Weather** public widget/client endpoints (keyed by
 GUIDs — no authentication required), normalizes each response into flat
@@ -111,6 +111,10 @@ GRANT USAGE ON SCHEMA shared TO weathersniffer;
 GRANT SELECT ON shared.users TO weathersniffer;
 GRANT SELECT, INSERT, UPDATE, DELETE ON shared.app_sessions TO weathersniffer;
 
+-- 321Theater's Connected Apps (its version 3.110.0 or later makes these)
+GRANT SELECT ON shared.app_access_check TO weathersniffer;
+GRANT SELECT, INSERT, UPDATE ON shared.app_registry TO weathersniffer;
+
 -- Optional: only if WeatherSniffer should auto-create app_sessions on first boot
 -- GRANT CREATE ON SCHEMA shared TO weathersniffer;
 ```
@@ -123,11 +127,12 @@ server-side sessions in `shared.app_sessions` (opaque `session` cookie,
 `SameSite=Lax`, `HttpOnly`), users read **read-only** from `shared.users`,
 passwords verified with Werkzeug scrypt.
 
-- **Login is gated on `is_app_user`**; `role == 'admin'` or `is_app_admin`
-  unlocks admin-only functions (Settings, and all source/polling management).
-- Roles/flags are re-read from the shared DB every ~5 minutes; revoked access
-  ends the session mid-flight. If the shared DB is unreachable while auth is
-  enabled, WeatherSniffer **fails closed**.
+- **Who gets in** depends on `APP_ACCESS_ENFORCE`; see
+  [Who may open the app](#who-may-open-the-app-321theater-connected-apps).
+  Admins also get the admin-only functions (Settings, and all source/polling
+  management).
+- If the shared DB is unreachable while auth is enabled, WeatherSniffer
+  **fails closed**.
 - `/login` is rate-limited (15/min) and runs a dummy hash on unknown usernames.
 - All state-changing requests from a logged-in session require a **CSRF
   token** (auto-stamped into forms and sent as `X-CSRF-Token` by the UI's JS;
@@ -138,6 +143,38 @@ passwords verified with Werkzeug scrypt.
 - Auth is **enabled when `AUTH_DB_SCHEMA` is set** (`shared`); leave it empty
   in dev to run without a login gate.
 
+### Who may open the app (321Theater, Connected Apps)
+
+321Theater is the user manager of the app family. At startup WeatherSniffer
+adds itself to 321Theater's list (key `weathersniffer`), where an admin selects
+its users. `APP_ACCESS_ENFORCE` says whether that answer counts:
+
+| | `0` observe (default) | `1` enforce |
+|---|---|---|
+| Gets in | `is_app_user` | App User or App Admin **and** access to WeatherSniffer; not locked, pending or on a temporary password |
+| Admin | `role == 'admin'` or `is_app_admin` | App Admin with access |
+| Checked | at sign-in; flags re-read every ~5 minutes | at sign-in and on every request (an answer is kept for 30 s) |
+| Access removed | session ends, back to `/login` | "no access" page (403) with Sign out; the shared session stays |
+| Shared DB gives no answer | fails closed | 503, nobody gets in |
+
+In observe mode 321Theater's answer only goes to the log: `access_would_refuse`
+and `access_would_lose_admin`. The new grants may even be missing.
+
+**In enforce mode the 321Theater role `admin` alone no longer opens the app or
+makes anybody an admin.** Those people need App Admin (or App User) plus access.
+
+To switch over:
+
+1. Update 321Theater to 3.110.0 or later, and run the two Connected Apps grants
+   above.
+2. Update WeatherSniffer and restart it. Nothing changes for users yet.
+3. In 321Theater, **Settings → Connected Apps → WeatherSniffer**, select the users.
+4. Watch the log until `access_would_*` names only people who should lose
+   access. Each line repeats at most every 10 minutes per user.
+5. Set `APP_ACCESS_ENFORCE=1` and restart. Set it back to `0` and restart to undo.
+
+If the app is not in the list, look for `access_not_registered` in the log.
+
 ## `.env` variables
 
 | var | purpose |
@@ -145,6 +182,8 @@ passwords verified with Werkzeug scrypt.
 | `DATABASE_URL` | Postgres DSN for the shared database (`postgresql://…`) |
 | `DATABASE_SCHEMA` | WeatherSniffer's own schema (`weathersniffer`) |
 | `AUTH_DB_SCHEMA` | shared schema name (`shared`); empty = disable auth (dev) |
+| `APP_ACCESS_ENFORCE` | `0` (default) = `is_app_user` decides who gets in; `1` = 321Theater's Connected Apps decides |
+| `APP_URL` | this app's address, shown in 321Theater (optional, `http(s)://…`) |
 | `SECRET_KEY` | per-app Flask secret (flash/CSRF); need not match siblings |
 | `SESSION_COOKIE_SECURE` | `1` on HTTPS deployments |
 | `SESSION_COOKIE_DOMAIN` | shared parent domain for cross-subdomain SSO, else unset |
@@ -349,7 +388,9 @@ point the remote target at a **FetchLog** host in Settings.
 What gets logged: service start + version; poller start/stop; source fetch
 failures; **rule fires** (rule name, metric, value, target, outcome); action
 failures; auth failures; session rejections (with the reason — expired,
-logged out elsewhere, access revoked); 404s and server errors; retention
+logged out elsewhere, access revoked); 321Theater access (`access_mode` at
+start, `access_would_refuse`, `access_would_lose_admin`, `access_refused`,
+`access_unavailable`, `access_not_registered`); 404s and server errors; retention
 purges. UI changes carry `actor=<username>` and engine fires carry
 `rule=<name> via=engine`, echoing Leash's tagging.
 
@@ -374,6 +415,8 @@ app/
 ├── config.py         env-driven config (Dev/Prod)
 ├── db.py             engine + search_path, create_all, idempotent shared.app_sessions
 ├── auth.py           shared-SSO (SHARED_AUTH.md): DBSessionInterface, login, gating
+├── app_access.py     old sign-in rule or 321Theater's answer (observe / enforce)
+├── theater_access.py 321Theater's client file, an exact copy: don't edit
 ├── models.py         sources, metrics_current, readings, rules, action_log, settings
 ├── perry/            endpoints.py (URL templates) · client.py (tolerant GET) · normalize.py (flattener)
 ├── engine/           poller.py (APScheduler) · rules.py (evaluation) · actions.py (dispatch)

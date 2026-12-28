@@ -147,9 +147,17 @@ class AuthDB:
         self._conn.close()
 
 
-def get_db():
-    """Connection for the auth layer: unqualified `users` / `app_sessions`
-    resolve to the shared schema via search_path."""
+def connect_auth(timeouts=True):
+    """Plain connection for the auth layer: unqualified `users` /
+    `app_sessions` resolve to the shared schema via search_path. With timeouts
+    a database that does not answer is an error after 5 s, not a hang."""
     dsn = _dsn.replace('postgresql+psycopg2://', 'postgresql://')
-    conn = psycopg2.connect(dsn, options=f'-csearch_path={_auth_schema}')
-    return AuthDB(conn)
+    options = f'-csearch_path={_auth_schema}'
+    if timeouts:
+        return psycopg2.connect(dsn, connect_timeout=5,
+                                options=f'{options} -cstatement_timeout=5000')
+    return psycopg2.connect(dsn, options=options)
+
+
+def get_db(timeouts=False):
+    return AuthDB(connect_auth(timeouts))

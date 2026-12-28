@@ -3,7 +3,17 @@
 {% block content %}
 <div class="error-page">
   <div class="code">403</div>
+  {% if refused_reason %}
+  {% if refused_reason == 'must_change_password' %}
+  <p>Your password is temporary. Sign in to 321Theater and set a new one, then come back.</p>
+  {% else %}
+  <p>Your account does not have access to this app. Contact an administrator.</p>
+  {% endif %}
+  <p><a class="btn" href="{{ url_for('auth.logout') }}">Sign out</a></p>
+  <p class="help">Signing out here signs you out of the whole app family.</p>
+  {% else %}
   <p>You don't have permission for that — admin access is required.</p>
   <p><a class="btn" href="{{ url_for('main.index') }}">Back to dashboard</a></p>
+  {% endif %}
 </div>
 {% endblock %}
