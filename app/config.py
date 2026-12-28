@@ -30,6 +30,12 @@ class BaseConfig:
     # Auth is enabled when AUTH_DB_SCHEMA is set (normally 'shared').
     AUTH_DB_SCHEMA = _schema('AUTH_DB_SCHEMA', '')
 
+    # Who may open the app: 0 = is_app_user decides, 321Theater's answer is only
+    # logged (observe); 1 = 321Theater's Connected Apps decides (enforce).
+    APP_ACCESS_ENFORCE = os.environ.get('APP_ACCESS_ENFORCE', '')
+    # This app's address, shown in 321Theater (optional).
+    APP_URL = os.environ.get('APP_URL', '')
+
     SECRET_KEY = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
 
     # Cookie contract — must match the app family (see SHARED_AUTH.md).

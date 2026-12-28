@@ -8,6 +8,7 @@ import os
 from datetime import timedelta
 
 from flask import Flask, render_template
+from werkzeug.exceptions import ServiceUnavailable
 
 from app.__version__ import __version__
 from app import logging_setup
@@ -82,7 +83,7 @@ def create_app():
 
     @app.errorhandler(403)
     def _forbidden(e):
-        return render_template('403.html'), 403
+        return render_template('403.html', refused_reason=auth.refused_reason()), 403
 
     @app.errorhandler(404)
     def _not_found(e):
@@ -91,6 +92,11 @@ def create_app():
 
     @app.errorhandler(500)
     def _server_error(e):
+        original = getattr(e, 'original_exception', None)
+        if auth.is_store_error(original):
+            logging_setup.log.error('503 path=%s remote=%s auth database error=%s',
+                                    request.path, request.remote_addr, original)
+            return ServiceUnavailable(auth.UNAVAILABLE).get_response()
         logging_setup.log.error('500 path=%s remote=%s error=%s',
                                 request.path, request.remote_addr, e)
         return render_template('500.html'), 500
@@ -108,6 +114,8 @@ def create_app():
             logging_setup.apply_settings(settings)
         finally:
             SessionLocal.remove()
+
+    auth.start_access(app)
 
     from app import janitor
     from app.engine import poller
